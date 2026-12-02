@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"time"
+
+	"github.com/RomanDeveloperGit/go-lifecycle/pkg/lifecycle"
 )
 
 // cache имитирует компонент, который может упасть при запуске.
@@ -25,13 +27,27 @@ func (c *cache) Startup(ctx context.Context) error {
 		return fmt.Errorf("connect: %w", err)
 	}
 
-	log.Print("cache: ready")
-
 	return nil
 }
 
-func (c *cache) Shutdown(context.Context) error {
-	log.Print("cache: connection closed")
+func (c *cache) AfterStartup(_ context.Context, report lifecycle.Report) {
+	if report.Err != nil {
+		log.Printf("cache: startup failed: %v", report.Err)
+		return
+	}
 
+	log.Print("cache: ready")
+}
+
+func (c *cache) Shutdown(context.Context) error {
 	return nil
+}
+
+func (c *cache) AfterShutdown(_ context.Context, report lifecycle.Report) {
+	if report.Err != nil {
+		log.Printf("cache: shutdown failed: %v", report.Err)
+		return
+	}
+
+	log.Print("cache: connection closed")
 }
