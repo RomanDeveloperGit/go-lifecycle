@@ -7,6 +7,8 @@
 ## Возможности
 
 - Запуск компонентов в порядке добавления, остановка — в обратном порядке (LIFO).
+- Необязательные хуки `AfterStartup` и `AfterShutdown`, которые вызываются сразу после
+  завершения фазы конкретного компонента.
 - Ошибка одного компонента не прерывает запуск или остановку остальных.
 - Отчёты по каждому компоненту: имя, фаза, длительность, признак пропуска и ошибка.
 - Поддержка `context.Context`: при отмене контекста оставшиеся компоненты пропускаются.
@@ -32,6 +34,22 @@ type Component interface {
 	Shutdown(ctx context.Context) error
 }
 ```
+
+Дополнительно компонент может реализовать необязательные интерфейсы:
+
+```go
+type AfterStarter interface {
+	AfterStartup(ctx context.Context, report Report)
+}
+
+type AfterShutdowner interface {
+	AfterShutdown(ctx context.Context, report Report)
+}
+```
+
+`AfterStartup` вызывается сразу после завершения `Startup` конкретного компонента, а
+`AfterShutdown` — сразу после завершения его `Shutdown`. Вторым аргументом передаётся отчёт
+этой фазы. Если компонент не реализует интерфейс, хук для него пропускается.
 
 Пример:
 
@@ -93,6 +111,16 @@ func main() {
 если добавить `postgres`, `cache` и `http`, то `Startup` вызовет их в порядке
 `postgres → cache → http`, а `Shutdown` — в порядке `http → cache → postgres`.
 
+### Хуки AfterStartup и AfterShutdown
+
+Хук вызывается сразу после завершения фазы своего компонента, не дожидаясь остальных:
+
+- `AfterStartup` — после `Startup` этого компонента;
+- `AfterShutdown` — после `Shutdown` этого компонента.
+
+Хук получает отчёт завершившейся фазы и может проверить её результат. Для пропущенной
+из-за контекста фазы хук не вызывается.
+
 ### Ошибки
 
 - Если компонент вернул ошибку, lifecycle продолжает работу с остальными компонентами.
@@ -121,7 +149,8 @@ func main() {
 | `Skipped`       | `true`, если компонент пропущен из-за контекста |
 | `Err`           | Ошибка компонента или `nil`                   |
 
-Метод `OK()` возвращает `true`, если ошибки нет.
+Метод `OK()` возвращает `true`, если ошибки нет. Тип отчёта экспортирован как
+`lifecycle.Report`, поэтому его можно использовать в реализациях хуков.
 
 ### Фиксация списка компонентов
 
@@ -137,6 +166,11 @@ func main() {
 | `(*Lifecycle).AddComponent(name string, c Component) error`         | Добавляет компонент с уникальным именем       |
 | `(*Lifecycle).Startup(ctx context.Context) (reports, error)`        | Запускает все компоненты                      |
 | `(*Lifecycle).Shutdown(ctx context.Context) (reports, error)`       | Останавливает все компоненты в обратном порядке |
+
+Необязательные интерфейсы компонента:
+
+- `lifecycle.AfterStarter` — добавляет хук `AfterStartup(ctx, report)`;
+- `lifecycle.AfterShutdowner` — добавляет хук `AfterShutdown(ctx, report)`.
 
 Сентинел-ошибки:
 

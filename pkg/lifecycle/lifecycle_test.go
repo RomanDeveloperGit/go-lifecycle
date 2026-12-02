@@ -84,6 +84,50 @@ func (c *fakeComponent) assertShutdownCalled(t *testing.T, n int) {
 	}
 }
 
+type fakeAfterComponent struct {
+	*fakeComponent
+
+	afterStartupCalls  int
+	afterShutdownCalls int
+
+	lastStartupReport  lifecycle.Report
+	lastShutdownReport lifecycle.Report
+}
+
+func newFakeAfterComponent(name string, events *[]string) *fakeAfterComponent {
+	return &fakeAfterComponent{
+		fakeComponent: &fakeComponent{name: name, events: events},
+	}
+}
+
+func (c *fakeAfterComponent) AfterStartup(_ context.Context, report lifecycle.Report) {
+	c.afterStartupCalls++
+	c.lastStartupReport = report
+	c.record("after_startup")
+}
+
+func (c *fakeAfterComponent) AfterShutdown(_ context.Context, report lifecycle.Report) {
+	c.afterShutdownCalls++
+	c.lastShutdownReport = report
+	c.record("after_shutdown")
+}
+
+func (c *fakeAfterComponent) assertAfterStartupCalled(t *testing.T, n int) {
+	t.Helper()
+
+	if c.afterStartupCalls != n {
+		t.Errorf("%s: afterStartupCalls = %d, want %d", c.name, c.afterStartupCalls, n)
+	}
+}
+
+func (c *fakeAfterComponent) assertAfterShutdownCalled(t *testing.T, n int) {
+	t.Helper()
+
+	if c.afterShutdownCalls != n {
+		t.Errorf("%s: afterShutdownCalls = %d, want %d", c.name, c.afterShutdownCalls, n)
+	}
+}
+
 // fixture - Lifecycle с тремя зарегистрированными компонентами в порядке PostgreSQL -> Kafka -> Redis.
 type fixture struct {
 	lifecycle *lifecycle.Lifecycle
@@ -399,6 +443,63 @@ func TestStartup_PanicRecovery(t *testing.T) {
 	_, _ = f.lifecycle.Startup(context.Background())
 }
 
+func TestStartup_AfterStartup(t *testing.T) {
+	t.Parallel()
+
+	events := &[]string{}
+
+	postgres := newFakeAfterComponent("PostgreSQL", events)
+	kafka := &fakeComponent{name: "Kafka", events: events}
+	redis := newFakeAfterComponent("Redis", events)
+
+	l := lifecycle.New()
+	mustAddComponent(t, l, postgres.name, postgres)
+	mustAddComponent(t, l, kafka.name, kafka)
+	mustAddComponent(t, l, redis.name, redis)
+
+	reports, err := l.Startup(context.Background())
+	if err != nil {
+		t.Fatalf("Startup() error = %v, want nil", err)
+	}
+
+	assertEvents(t, *events, []string{
+		"startup:PostgreSQL",
+		"after_startup:PostgreSQL",
+		"startup:Kafka",
+		"startup:Redis",
+		"after_startup:Redis",
+	})
+
+	if len(reports) != 3 {
+		t.Fatalf("len(reports) = %d, want %d", len(reports), 3)
+	}
+
+	for _, c := range []*fakeAfterComponent{postgres, redis} {
+		if c.lastStartupReport.ComponentName != c.name {
+			t.Errorf(
+				"%s: AfterStartup report.ComponentName = %q, want %q",
+				c.name,
+				c.lastStartupReport.ComponentName,
+				c.name,
+			)
+		}
+
+		if got := string(c.lastStartupReport.Phase); got != "startup" {
+			t.Errorf("%s: AfterStartup report.Phase = %q, want %q", c.name, got, "startup")
+		}
+
+		if !c.lastStartupReport.OK() {
+			t.Errorf("%s: AfterStartup report.Err = %v, want nil", c.name, c.lastStartupReport.Err)
+		}
+	}
+
+	postgres.assertStartupCalled(t, 1)
+	postgres.assertAfterStartupCalled(t, 1)
+	kafka.assertStartupCalled(t, 1)
+	redis.assertStartupCalled(t, 1)
+	redis.assertAfterStartupCalled(t, 1)
+}
+
 func TestShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -549,4 +650,61 @@ func TestShutdown_PanicRecovery(t *testing.T) {
 	}()
 
 	_, _ = f.lifecycle.Shutdown(context.Background())
+}
+
+func TestShutdown_AfterShutdown(t *testing.T) {
+	t.Parallel()
+
+	events := &[]string{}
+
+	postgres := newFakeAfterComponent("PostgreSQL", events)
+	kafka := &fakeComponent{name: "Kafka", events: events}
+	redis := newFakeAfterComponent("Redis", events)
+
+	l := lifecycle.New()
+	mustAddComponent(t, l, postgres.name, postgres)
+	mustAddComponent(t, l, kafka.name, kafka)
+	mustAddComponent(t, l, redis.name, redis)
+
+	reports, err := l.Shutdown(context.Background())
+	if err != nil {
+		t.Fatalf("Shutdown() error = %v, want nil", err)
+	}
+
+	assertEvents(t, *events, []string{
+		"shutdown:Redis",
+		"after_shutdown:Redis",
+		"shutdown:Kafka",
+		"shutdown:PostgreSQL",
+		"after_shutdown:PostgreSQL",
+	})
+
+	if len(reports) != 3 {
+		t.Fatalf("len(reports) = %d, want %d", len(reports), 3)
+	}
+
+	for _, c := range []*fakeAfterComponent{postgres, redis} {
+		if c.lastShutdownReport.ComponentName != c.name {
+			t.Errorf(
+				"%s: AfterShutdown report.ComponentName = %q, want %q",
+				c.name,
+				c.lastShutdownReport.ComponentName,
+				c.name,
+			)
+		}
+
+		if got := string(c.lastShutdownReport.Phase); got != "shutdown" {
+			t.Errorf("%s: AfterShutdown report.Phase = %q, want %q", c.name, got, "shutdown")
+		}
+
+		if !c.lastShutdownReport.OK() {
+			t.Errorf("%s: AfterShutdown report.Err = %v, want nil", c.name, c.lastShutdownReport.Err)
+		}
+	}
+
+	postgres.assertShutdownCalled(t, 1)
+	postgres.assertAfterShutdownCalled(t, 1)
+	kafka.assertShutdownCalled(t, 1)
+	redis.assertShutdownCalled(t, 1)
+	redis.assertAfterShutdownCalled(t, 1)
 }

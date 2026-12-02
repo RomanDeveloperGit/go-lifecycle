@@ -21,6 +21,8 @@ type report struct {
 	Err           error
 }
 
+type Report = report
+
 func newReport(
 	componentName string,
 	phase phase,

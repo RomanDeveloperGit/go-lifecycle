@@ -40,6 +40,14 @@ type Component interface {
 	Shutdown(ctx context.Context) error
 }
 
+type AfterStarter interface {
+	AfterStartup(ctx context.Context, report Report)
+}
+
+type AfterShutdowner interface {
+	AfterShutdown(ctx context.Context, report Report)
+}
+
 func (l *Lifecycle) AddComponent(name string, component Component) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -62,7 +70,7 @@ func (l *Lifecycle) AddComponent(name string, component Component) error {
 		}
 	}
 
-	l.components = append(l.components, newComponent(name, component.Startup, component.Shutdown))
+	l.components = append(l.components, newComponent(name, component))
 
 	return nil
 }
@@ -106,6 +114,10 @@ func (l *Lifecycle) Startup(ctx context.Context) ([]report, error) {
 				reports,
 				newReport(c.name, phaseStartup, time.Since(beforeStartupTime), false, <-err),
 			)
+
+			if c.afterStartupFn != nil {
+				c.afterStartupFn(ctx, reports[len(reports)-1])
+			}
 		}
 	}
 
@@ -151,6 +163,10 @@ func (l *Lifecycle) Shutdown(ctx context.Context) ([]report, error) {
 					<-err,
 				),
 			)
+
+			if l.components[i].afterShutdownFn != nil {
+				l.components[i].afterShutdownFn(ctx, reports[len(reports)-1])
+			}
 		}
 	}
 
