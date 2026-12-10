@@ -110,9 +110,11 @@ func (l *Lifecycle) Startup(ctx context.Context) ([]report, error) {
 				err <- c.startup(ctx)
 			}()
 
+			errVal := <-err
+
 			reports = append(
 				reports,
-				newReport(c.name, phaseStartup, time.Since(beforeStartupTime), false, <-err),
+				newReport(c.name, phaseStartup, time.Since(beforeStartupTime), false, errVal),
 			)
 
 			if c.afterStartupFn != nil {
@@ -153,6 +155,9 @@ func (l *Lifecycle) Shutdown(ctx context.Context) ([]report, error) {
 				err <- l.components[i].shutdown(ctx)
 			}()
 
+
+			errVal := <-err
+
 			reports = append(
 				reports,
 				newReport(
@@ -160,7 +165,7 @@ func (l *Lifecycle) Shutdown(ctx context.Context) ([]report, error) {
 					phaseShutdown,
 					time.Since(beforeShutdownTime),
 					false,
-					<-err,
+					errVal,
 				),
 			)
 
